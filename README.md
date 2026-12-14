@@ -14,7 +14,7 @@
 |---|---|---|
 |Litellm|aigateway\.cdut\.edu\.cn|litellm:4000|
 |New\-API|mmaigateway\.cdut\.edu\.cn|new\-api:3000|
-|GPUStack|aicluster\.cdut\.edu\.cn|gpustack:8888|
+|GPUStack|aicluster\.cdut\.edu\.cn|gpustack\-server:80|
 
 为解决上述端口占用冲突问题，本项目搭建独立网关层，统一接管服务器 443 标准端口，通过解析请求的 `server_name` 完成动态路由分发，实现三个域名均支持无端口号的标准 HTTPS 协议访问，统一入口、简化访问方式。
 
@@ -41,7 +41,7 @@
 |---|---|---|
 |aigateway\.cdut\.edu\.cn|litellm:4000|支持 WebSocket；`x-request-id` 优先取上游 `x-litellm-call-id`，缺失时用 Nginx `$request_id`|
 |mmaigateway\.cdut\.edu\.cn|new\-api:3000|支持 WebSocket；首页 `302` 跳转 `/cas`；`x-request-id` 优先取上游 `x-oneapi-request-id`，缺失时用 Nginx `$request_id`|
-|aicluster\.cdut\.edu\.cn|gpustack:8888|支持 WebSocket（日志/指标流式输出，关闭响应缓冲）；请求体上限 `1024m` 以支持模型文件、数据集上传；`x-request-id` 优先取上游 `x-request-id`，缺失时用 Nginx `$request_id`|
+|aicluster\.cdut\.edu\.cn|gpustack\-server:80|支持 WebSocket（日志/指标流式输出，关闭响应缓冲）；请求体上限 `1024m` 以支持模型文件、数据集上传；读超时放宽到 `1800s` 以适应拉模型/装驱动等长任务；`x-request-id` 优先取上游 `x-request-id`，缺失时用 Nginx `$request_id`|
 
 所有后端均通过 `resolver 127.0.0.11` 在运行时解析 Docker 服务名，后端容器变更后无需重启网关。
 
@@ -61,7 +61,10 @@ docker network create shared_net
 docker compose up -d
 ```
 
-后端容器（Litellm、New-API、GPUStack）接入该网络时，容器名/服务名必须与上文后端地址一致：`litellm`、`new-api`、`gpustack`；若改名需同步修改 [conf/nginx.conf](conf/nginx.conf) 中对应的 `set $*_backend`。
+后端容器（Litellm、New-API、GPUStack）接入该网络时，容器名/服务名必须与上文后端地址一致：`litellm`、`new-api`、`gpustack-server`；若改名需同步修改 [conf/nginx.conf](conf/nginx.conf) 中对应的 `set $*_backend`。
+
+> 上游地址一律使用**容器网络内的服务名 + 容器内部端口**，不能写宿主机映射端口：GPUStack 宿主机映射为 `8888:80`，容器内实际监听 `80`，因此上游是 `gpustack-server:80` 而非 `gpustack-server:8888`。
+> GPUStack 若使用独立 compose 部署，需自行把服务加入 `shared_net`，否则网关侧会报 `gpustack-server could not be resolved (Host not found)`。
 
 > `resolver 127.0.0.11` 是 Docker 内置 DNS，仅在 bridge 类自定义网络中可用；不要给网关或后端使用 `network_mode: host`。
 > 后端容器重建后 IP 变化，网关依靠 `valid=10s` 的 DNS 缓存自动跟随，无需 reload。
@@ -73,8 +76,10 @@ docker compose up -d
 |容器名|`ai_proxy`|
 |镜像|`nginx:latest`|
 |端口|`80:80`、`443:443`|
-|挂载|`./conf/nginx.conf:/etc/nginx/nginx.conf:ro`、`./certs:/etc/nginx/certs:ro`|
+|挂载|`./conf/nginx.conf:/etc/nginx/nginx.conf:ro`、`./certs:/etc/nginx/certs:ro`、`./logs:/var/log/nginx`|
 |重启策略|`unless-stopped`|
+
+> `./logs` 挂载到容器内 `/var/log/nginx`，访问日志与错误日志因此持久化在宿主机，容器重建（`--force-recreate`）不会丢失历史日志。该目录已加入 `.gitignore`，不会进版本库。
 
 ### 3. 证书
 
