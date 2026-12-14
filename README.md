@@ -70,7 +70,7 @@ docker compose up -d
 
 |项目|值|
 |---|---|
-|容器名|`aigateway_nginx`|
+|容器名|`ai_proxy`|
 |镜像|`nginx:latest`|
 |端口|`80:80`、`443:443`|
 |挂载|`./conf/nginx.conf:/etc/nginx/nginx.conf:ro`、`./certs:/etc/nginx/certs:ro`|

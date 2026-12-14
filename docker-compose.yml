@@ -1,7 +1,7 @@
 services:
   nginx:
     image: nginx:latest
-    container_name: aigateway_nginx
+    container_name: ai_proxy
 
     restart: unless-stopped
 
